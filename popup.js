@@ -83,8 +83,32 @@ function normalizeMigratingDomain(url) {
 function newUrl(firstAnime, episodeNumber) {
     let animeUrl = normalizeMigratingDomain(firstAnime.url);
     if (isUrlOnDomains(animeUrl, twoDigitEpisodeDomains)) {
-        const animeUrlSplitted = animeUrl.split('-');
-        return animeUrlSplitted.slice(0, animeUrlSplitted.length - 2).join('-') + '-' + (episodeNumber > 9 ? episodeNumber : '0' + episodeNumber) + '-' + animeUrlSplitted[animeUrlSplitted.length - 1];
+        const parsedUrl = parseUrl(animeUrl);
+        if (!parsedUrl) {
+            return animeUrl;
+        }
+        const formattedEpisode = episodeNumber > 9 ? String(episodeNumber) : '0' + episodeNumber;
+        const pathnameSegments = parsedUrl.pathname.split('/');
+        let lastSegmentIndex = -1;
+        for (let i = pathnameSegments.length - 1; i >= 0; i--) {
+            if (pathnameSegments[i].length > 0) {
+                lastSegmentIndex = i;
+                break;
+            }
+        }
+        if (lastSegmentIndex < 0) {
+            return animeUrl;
+        }
+        const updatedLastSegment = pathnameSegments[lastSegmentIndex].replace(
+            /(.*-)(\d+)(-[^-]+)$/,
+            (_, prefix, __, suffix) => prefix + formattedEpisode + suffix
+        );
+        if (updatedLastSegment === pathnameSegments[lastSegmentIndex]) {
+            return animeUrl;
+        }
+        pathnameSegments[lastSegmentIndex] = updatedLastSegment;
+        parsedUrl.pathname = pathnameSegments.join('/');
+        return parsedUrl.toString();
     }
     if (isUrlOnDomains(animeUrl, ['french-anime.com', 'anime-sama.fr'])) {
         return animeUrl;
@@ -97,6 +121,32 @@ function newUrl(firstAnime, episodeNumber) {
         const animeUrlSplitted = animeUrl.split('-');
         return animeUrlSplitted.slice(0, animeUrlSplitted.length - 1).join('-') + '-' + episodeNumber + '/';
     }
+    return animeUrl;
+}
+
+function fixAllBookmarksLinks() {
+    chrome.bookmarks.getTree((tree) => {
+        let updatedCount = 0;
+
+        function visit(nodes) {
+            for (const node of nodes) {
+                if (node.url) {
+                    const fixedUrl = normalizeMigratingDomain(node.url);
+                    if (fixedUrl !== node.url) {
+                        updatedCount += 1;
+                        chrome.bookmarks.update(node.id, {url: fixedUrl});
+                    }
+                }
+
+                if (node.children && node.children.length > 0) {
+                    visit(node.children);
+                }
+            }
+        }
+
+        visit(tree);
+        alert(`${updatedCount} lien(s) de favori(s) ont ete corrige(s).`);
+    });
 }
 
 function addAnimeToList(title, url) {
@@ -393,6 +443,7 @@ if (typeof document !== 'undefined') {
     document.getElementById('nextAnime').addEventListener('click', nextAnime);
     document.getElementById('addAnime').addEventListener('click', addCurrentTabAnimeToList);
     document.getElementById('oopsiePreviousAnime').addEventListener('click', oopsiePreviousAnime);
+    document.getElementById('fixBookmarksLinks').addEventListener('click', fixAllBookmarksLinks);
     document.getElementById("lecteurSelect").addEventListener("change", (event) => {
         setAndSaveHostPart(event.target.value);
     });
